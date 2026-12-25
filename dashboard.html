@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KhojTag Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: sans-serif; background: #f1f5f9; padding: 15px; max-width: 500px; margin: 
+auto; }
+    .box { background: white; padding: 20px; border-radius: 10px; margin-bottom: 15px; box-shadow: 
+0 2px 8px rgba(0,0,0,0.08); }
+    input, textarea { width: 100%; padding: 10px; margin: 6px 0 12px 0; border: 1px solid #cbd5e1; 
+border-radius: 6px; box-sizing: border-box; }
+    button { padding: 10px 15px; background: #2563eb; color: white; border: none; border-radius: 
+6px; cursor: pointer; font-weight: bold; }
+    .row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <div id="authBox" class="box">
+    <h3>KhojTag লগইন / রজস্ট্রেশন</h3>
+    <input type="email" id="email" placeholder="আপনার ইমেইল লখেুন">
+    <input type="password" id="password" placeholder="পাসওয়া র্ড দন (কমেপক্ষে ৬ অক্ষের)">
+    <button onclick="signIn()">লগইন করুন</button>
+    <button onclick="signUp()" style="background:#16a34a;">নতুন অ্যাকাউন্ট খেুলুন</button>
+  </div>
+  <div id="dashBox" style="display:none;">
+    <div class="box">
+      <h3>নতুন QR ট্যাগ যেুক্ত করুন</h3>
+      <input type="text" id="claimSlug" placeholder="QR কা র ID (যেমেন: a8f9k2m1)">
+      <input type="text" id="claimPin" placeholder="প্যাকটর ৬ জটর গাপন PIN">
+      <input type="text" id="itemName" placeholder="প ্যর নামে (যেমেন: My Laptop)">
+      <button onclick="claimTag()">ট্যাগ যেুক্ত করুন</button>
+      <button onclick="logout()" style="background:#dc2626; float:right;">লগআউট</button>
+    </div>
+    <div id="tagList"></div>
+  </div>
+  <script>
+    const sb = supabase.createClient('https://ffpbomjcxvzzfaczlbsn.supabase.co/rest/v1/', 'sb_publishable_ck6Ita1XqDilfsujNvGSrA_e8Ca20Jos');
+    let currentUser = null;
+    async function checkUser() {
+      const { data: { user } } = await sb.auth.getUser();
+      if (user) {
+        currentUser = user;
+        document.getElementById('authBox').style.display = 'none';
+        document.getElementById('dashBox').style.display = 'block';
+        const urlSlug = new URLSearchParams(window.location.search).get('claim');
+        if (urlSlug) document.getElementById('claimSlug').value = urlSlug;
+        loadMyTags();
+      }
+    }
+    async function signUp() {
+      const { error } = await sb.auth.signUp({ email: email.value, password: password.value });
+      alert(error ? error.message : 'অ্যাকাউন্ট তর হয়ছ! এখেন লগইন করুন।');
+    }
+    async function signIn() {
+      const { error } = await sb.auth.signInWithPassword({ email: email.value, password: 
+password.value });
+      if (error) alert(error.message); else checkUser();
+    }
+    async function logout() { await sb.auth.signOut(); location.reload(); }
+    async function claimTag() {
+      const { data } = await sb.from('tags').select('*').eq('slug', 
+claimSlug.value).eq('activation_pin', claimPin.value).is('owner_id', null).single();
+      if (!data) { alert('ভুল ID অথবা PIN!'); return; }
+      await sb.from('tags').update({ owner_id: currentUser.id, item_name: itemName.value || 'My 
+Item' }).eq('id', data.id);
+      alert('সফলভাব যেুক্ত হয়ছ!'); loadMyTags();
+    }
+    async function loadMyTags() {
+      const { data } = await sb.from('tags').select('*').eq('owner_id', currentUser.id);
+      const list = document.getElementById('tagList'); list.innerHTML = '';
+      data.forEach(t => {
+        list.innerHTML += `
+        <div class="box">
+          <h4>${t.item_name} (ID: ${t.slug})</h4>
+          <label><input type="checkbox" id="lost_${t.id}" ${t.is_lost ? 'checked' : ''}> <strong 
+style="color:red;">Lost Mode চালু করুন (হারয় গল টিক দন)</strong></label><br><br>
+          <input type="text" id="ph_${t.id}" value="${t.phone || ''}" placeholder="ফান নম্বর">
+          <label><input type="checkbox" id="sph_${t.id}" ${t.show_phone ? 'checked' : ''}> ফান নম্বর 
+দখোন</label><br><br>
+          <input type="email" id="em_${t.id}" value="${t.email || ''}" placeholder="কন্টাক্ট ইমেইল">
+          <label><input type="checkbox" id="sem_${t.id}" ${t.show_email ? 'checked' : ''}> ইমেইল 
+দখোন</label><br><br>
+          <input type="text" id="soc_${t.id}" value="${t.social_link || ''}" 
+placeholder="Facebook / WhatsApp লংক">
+          <label><input type="checkbox" id="ssoc_${t.id}" ${t.show_social ? 'checked' : ''}> সাশ্যাল 
+লংক দখোন</label><br><br>
+          <textarea id="msg_${t.id}">${t.lost_message}</textarea>
+          <button onclick="saveTag('${t.id}')">তথ্য সভ করুন</button>
+        </div>`;
+      });
+    }
+    async function saveTag(id) {
+      await sb.from('tags').update({
+        is_lost: document.getElementById('lost_'+id).checked,
+        phone: document.getElementById('ph_'+id).value,
+        show_phone: document.getElementById('sph_'+id).checked,
+        email: document.getElementById('em_'+id).value,
+        show_email: document.getElementById('sem_'+id).checked,
+        social_link: document.getElementById('soc_'+id).value,
+        show_social: document.getElementById('ssoc_'+id).checked,
+        lost_message: document.getElementById('msg_'+id).value
+      }).eq('id', id);
+      alert('সটিংস আপ ট হয়ছ!');
+    }
+    checkUser();
+  </script>
+</body>
+</html>
